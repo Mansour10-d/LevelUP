@@ -7,7 +7,9 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Entity
 @Table(name = "users", indexes = {
@@ -40,8 +42,18 @@ public class User extends BaseAudit {
     @Column(nullable = false)
     private Integer capacityPoints = 40;
 
-    @Column(columnDefinition = "TEXT")
-    private String skills;
+    @Column(length = 160)
+    private String company = "";
+
+    @ManyToMany(fetch = FetchType.EAGER)
+    @JoinTable(
+        name = "user_skills",
+        joinColumns = @JoinColumn(name = "user_id"),
+        inverseJoinColumns = @JoinColumn(name = "skill_id"),
+        uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "skill_id"})
+    )
+    @JsonIgnoreProperties({"users"})
+    private Set<Skill> skills = new HashSet<>();
 
     @OneToMany(mappedBy = "owner", cascade = CascadeType.ALL, orphanRemoval = true)
     @JsonIgnore

@@ -9,6 +9,8 @@ export interface User {
   fullName: string;
   role: Role;
   capacityPoints: number;
+  company?: string;
+  skills?: { id: number; name: string }[];
 }
 
 interface AuthContextType {
@@ -60,7 +62,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       email: u.email,
       fullName: u.fullName || 'Unknown User',
       role: u.role || 'MEMBER',
-      capacityPoints: u.capacityPoints || 40
+      capacityPoints: u.capacityPoints || 40,
+      company: u.company || '',
+      skills: u.skills || []
     };
   };
 

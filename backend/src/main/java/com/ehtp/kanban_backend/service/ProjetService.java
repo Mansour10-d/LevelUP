@@ -1,7 +1,9 @@
 package com.ehtp.kanban_backend.service;
 
 import com.ehtp.kanban_backend.dto.DigestResponseDTO;
+import com.ehtp.kanban_backend.dto.N8nDispatchResponseDTO;
 import com.ehtp.kanban_backend.dto.ProjectDetailDTO;
+import com.ehtp.kanban_backend.dto.ProjectReportResponseDTO;
 import com.ehtp.kanban_backend.dto.ProjectRequestDTO;
 import com.ehtp.kanban_backend.dto.UserDTO;
 import com.ehtp.kanban_backend.model.Projet;
@@ -9,6 +11,7 @@ import com.ehtp.kanban_backend.model.Sprint;
 import com.ehtp.kanban_backend.model.Task;
 import com.ehtp.kanban_backend.model.User;
 import com.ehtp.kanban_backend.repository.ProjetRepository;
+import com.ehtp.kanban_backend.repository.RequirementRepository;
 import com.ehtp.kanban_backend.repository.SprintRepository;
 import com.ehtp.kanban_backend.repository.TaskRepository;
 import com.ehtp.kanban_backend.repository.UserRepository;
@@ -27,20 +30,26 @@ public class ProjetService {
     private final SprintRepository sprintRepository;
     private final TaskRepository taskRepository;
     private final UserRepository userRepository;
+    private final RequirementRepository requirementRepository;
     private final AuthorizationService authorizationService;
+    private final WebhookDispatcherService webhookDispatcherService;
 
     public ProjetService(
             ProjetRepository projetRepository,
             SprintRepository sprintRepository,
             TaskRepository taskRepository,
             UserRepository userRepository,
-            AuthorizationService authorizationService
+            RequirementRepository requirementRepository,
+            AuthorizationService authorizationService,
+            WebhookDispatcherService webhookDispatcherService
     ) {
         this.projetRepository = projetRepository;
         this.sprintRepository = sprintRepository;
         this.taskRepository = taskRepository;
         this.userRepository = userRepository;
+        this.requirementRepository = requirementRepository;
         this.authorizationService = authorizationService;
+        this.webhookDispatcherService = webhookDispatcherService;
     }
 
     public Projet createProjet(ProjectRequestDTO dto) {
@@ -129,6 +138,23 @@ public class ProjetService {
                 : changedTasks.size() + " task change(s) were detected in the last " + safeHours + " hours.";
 
         return new DigestResponseDTO(projectId, since, changedTasks.size(), summary, highlights);
+    }
+
+    public ProjectReportResponseDTO generateProjectReport(Long projectId) {
+        Projet project = getProjetById(projectId);
+        authorizationService.requireProjectOwner(projectId);
+        Sprint activeSprint = sprintRepository.findByProjectIdAndIsActive(projectId, true).orElse(null);
+        List<com.ehtp.kanban_backend.model.Requirement> requirements = requirementRepository.findByProjectId(projectId);
+        webhookDispatcherService.dispatchProjectReport(project, activeSprint, requirements);
+        return new ProjectReportResponseDTO(projectId, "QUEUED", "Automated project report generation has been queued.");
+    }
+
+    public N8nDispatchResponseDTO dispatchAiSprintAnalysis(Long projectId) {
+        getProjetById(projectId);
+        authorizationService.requireProjectOwner(projectId);
+        Sprint activeSprint = sprintRepository.findByProjectIdAndIsActive(projectId, true)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "No active sprint found for this project"));
+        return webhookDispatcherService.dispatchSprintMetricsNow(activeSprint);
     }
 
     private void applyProjectFields(Projet projet, ProjectRequestDTO dto) {

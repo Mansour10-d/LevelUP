@@ -27,8 +27,17 @@ public class Requirement extends BaseAudit {
     @Column(name = "story_points")
     private Integer storyPoints = 0;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private Task.Priority priority = Task.Priority.MEDIUM;
+
     @Column(length = 20)
     private String color; // Keep for UI compatibility
+
+    @JsonIgnoreProperties({"tasks", "ownedProjects", "memberProjects", "passwordHash"})
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "assigned_user_id")
+    private User assignee;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

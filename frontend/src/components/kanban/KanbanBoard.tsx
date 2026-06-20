@@ -16,7 +16,6 @@ import {
   horizontalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import type { Subtask, TaskStatus } from '../../context/SprintContext';
-import { useAuth } from '../../context/AuthContext';
 import { useSprint } from '../../context/SprintContext';
 import { LayoutTemplate, ListChecks, RotateCcw } from 'lucide-react';
 import KanbanColumn from './KanbanColumn';
@@ -30,9 +29,7 @@ const KanbanBoard: React.FC = () => {
   const [tasks, setTasks] = useState<Subtask[]>([]);
   const [activeTask, setActiveTask] = useState<Subtask | null>(null);
   const [isReqPanelOpen, setIsReqPanelOpen] = useState(false);
-  const { role } = useAuth();
-
-  const canAddTask = role !== 'VIEWER';
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -53,6 +50,7 @@ const KanbanBoard: React.FC = () => {
   // ---------- Drag handlers ----------
   const handleDragStart = (event: DragStartEvent) => {
     const task = tasks.find(t => t.id === event.active.id);
+    setStatusError(null);
     if (task) setActiveTask(task);
   };
 
@@ -93,35 +91,42 @@ const KanbanBoard: React.FC = () => {
   };
 
   const handleDragEnd = async (event: DragEndEvent) => {
-    const { active, over } = event;
+    const { over } = event;
+    const draggedTask = activeTask;
+    const previousTasks = sprint?.subtasks || tasks;
     setActiveTask(null);
-    if (!over) return;
+    if (!over || !draggedTask) {
+      setTasks(previousTasks);
+      return;
+    }
 
-    const task = tasks.find(t => t.id === active.id);
-    if (!task) return;
+    const originalStatus = draggedTask.status;
+    let newStatus: TaskStatus | null = null;
 
-    // Find the original task status from the context/sprint data source
-    const originalTask = sprint?.subtasks?.find(t => t.id === active.id);
-    const originalStatus = originalTask ? originalTask.status : task.status;
-
-    let newStatus: TaskStatus = task.status;
     const isOverColumn = over.data.current?.type === 'Column';
     const isOverTask = over.data.current?.type === 'Task';
 
-    if (isOverColumn) {
+    if (isOverColumn && COLUMNS.includes(over.id as TaskStatus)) {
       newStatus = over.id as TaskStatus;
     } else if (isOverTask) {
       const targetTask = tasks.find(t => t.id === over.id);
-      if (targetTask) {
-        newStatus = targetTask.status;
-      }
+      newStatus = targetTask?.status || over.data.current?.task?.status || null;
     }
 
-    // Compare with the true database status (originalStatus) to decide if we need to call the API
-    if (newStatus !== originalStatus) {
-      // Optimistically update local UI state
-      setTasks(prev => prev.map(t => t.id === task.id ? { ...t, status: newStatus } : t));
-      await updateSubtaskStatus(task.id, newStatus);
+    if (!newStatus || newStatus === originalStatus) {
+      setTasks(previousTasks);
+      return;
+    }
+
+    setTasks(prev => prev.map(t => t.id === draggedTask.id ? { ...t, status: newStatus } : t));
+
+    try {
+      await updateSubtaskStatus(draggedTask.id, newStatus);
+    } catch (err: any) {
+      console.error('Failed to persist task status', err);
+      setTasks(previousTasks);
+      setStatusError(err.response?.data?.message || err.response?.data?.error || 'Unable to update task status. Board was restored from the last saved state.');
+      await refreshData();
     }
   };
 
@@ -168,6 +173,12 @@ const KanbanBoard: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {statusError && (
+        <div className="mb-3 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+          {statusError}
+        </div>
+      )}
 
       {/* Requirements summary */}
       {isReqPanelOpen && <RequirementsPanel tasks={tasks} />}

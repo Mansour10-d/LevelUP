@@ -10,6 +10,8 @@ export interface User {
   fullName: string;
   role: 'OWNER' | 'MEMBER' | 'VIEWER' | 'ADMIN';
   capacityPoints: number;
+  company?: string;
+  skills?: { id: number; name: string }[];
 }
 
 export interface Project {
@@ -32,6 +34,8 @@ export interface Requirement {
   color: string;
   status: TaskStatus;
   storyPoints: number;
+  assigneeId?: number | null;
+  assignee?: User | null;
   sprintId?: number | null;
   tasks?: Subtask[];
 }
@@ -93,13 +97,23 @@ interface SprintContextType {
   memberProjects: Project[];
   currentProject: Project | null;
   setCurrentProject: (project: Project | null) => void;
+  projectRole: 'OWNER' | 'MEMBER' | 'VIEWER';
+  isProjectOwner: boolean;
   sprint: SprintData | null;
   loading: boolean;
   members: User[];
   allProjectRequirements: Requirement[];
   refreshData: () => Promise<void>;
   updateSubtaskStatus: (subtaskId: number, newStatus: TaskStatus) => Promise<void>;
-  addNewRequirement: (title: string, description: string, color: string) => Promise<void>;
+  addNewRequirement: (payload: {
+    title: string;
+    description: string;
+    color: string;
+    storyPoints: number;
+    assigneeId?: number | null;
+    priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+    subtasks: Array<{ title: string; effortPoints: number; priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT' }>;
+  }) => Promise<void>;
   addNewSubtask: (requirementId: number, title: string, storyPoints: number, assigneeId?: number | null) => Promise<void>;
   createNewSprint: (
     objective: string,
@@ -125,6 +139,15 @@ export const SprintProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [members, setMembers] = useState<User[]>([]);
   const [allProjectRequirements, setAllProjectRequirements] = useState<Requirement[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
+
+  const projectRole: 'OWNER' | 'MEMBER' | 'VIEWER' = currentProject
+    ? currentProject.owner?.id === user?.id
+      ? 'OWNER'
+      : currentProject.members?.some(member => member.id === user?.id)
+      ? 'MEMBER'
+      : 'VIEWER'
+    : 'VIEWER';
+  const isProjectOwner = projectRole === 'OWNER';
 
   const loadProjects = useCallback(async () => {
     if (!user) return [];
@@ -166,6 +189,22 @@ export const SprintProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     try {
       const res = await api.get<any>(`/projects/${projectId}/detail`);
       const data = res.data;
+      const rawMembers = [
+        ...(data.members || []),
+        ...(data.project?.members || []),
+        ...(data.project?.owner ? [data.project.owner] : [])
+      ];
+      const mappedMembers: User[] = Array.from(
+        new Map(rawMembers.map((m: any) => [m.id, {
+          id: m.id,
+          email: m.email,
+          fullName: m.fullName || m.name || 'Unknown Member',
+          role: m.role || 'MEMBER',
+          capacityPoints: m.capacityPoints || 40,
+          company: m.company,
+          skills: m.skills || []
+        }])).values()
+      );
 
       // Update current project local details
       const detailProj: Project = {
@@ -175,7 +214,8 @@ export const SprintProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         startDate: data.project.startDate,
         endDate: data.project.endDate,
         status: data.project.status,
-        owner: data.project.owner,
+          owner: data.project.owner,
+          members: mappedMembers,
       };
       setCurrentProjectState(detailProj);
 
@@ -190,6 +230,8 @@ export const SprintProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           color: r.color || '#6366F1',
           status: r.status || 'BACKLOG',
           storyPoints: r.storyPoints || 0,
+          assigneeId: r.assignee ? r.assignee.id : null,
+          assignee: r.assignee || null,
           sprintId: r.sprint ? r.sprint.sprintId : null,
           tasks: (r.subtasks || r.tasks || []).map((t: any) => ({
             id: t.id,
@@ -217,6 +259,8 @@ export const SprintProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           color: r.color || '#6366F1',
           status: r.status || 'BACKLOG',
           storyPoints: r.storyPoints || 0,
+          assigneeId: r.assignee ? r.assignee.id : null,
+          assignee: r.assignee || null,
           sprintId: r.sprint ? r.sprint.sprintId : null,
           tasks: (r.subtasks || r.tasks || []).map((t: any) => ({
             id: t.id,
@@ -236,14 +280,6 @@ export const SprintProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       setAllProjectRequirements(mappedReqs);
 
-      // Map members
-      const mappedMembers: User[] = (data.members || []).map((m: any) => ({
-        id: m.id,
-        email: m.email,
-        fullName: m.fullName || 'Unknown Member',
-        role: m.role || 'MEMBER',
-        capacityPoints: m.capacityPoints || 40
-      }));
       setMembers(mappedMembers);
 
       // Map active sprint
@@ -367,14 +403,18 @@ export const SprintProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
-  const addNewRequirement = async (title: string, description: string, color: string) => {
+  const addNewRequirement = async (payload: {
+    title: string;
+    description: string;
+    color: string;
+    storyPoints: number;
+    assigneeId?: number | null;
+    priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+    subtasks: Array<{ title: string; effortPoints: number; priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT' }>;
+  }) => {
     if (!currentProject) return;
     try {
-      await api.post(`/projects/${currentProject.id}/requirements`, {
-        title,
-        description,
-        color
-      });
+      await api.post(`/projects/${currentProject.id}/requirements`, payload);
       await loadProjectDetail(currentProject.id);
     } catch (err) {
       console.error('Failed to add requirement', err);
@@ -487,6 +527,8 @@ export const SprintProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       memberProjects,
       currentProject,
       setCurrentProject,
+      projectRole,
+      isProjectOwner,
       sprint,
       loading,
       members,

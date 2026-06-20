@@ -80,13 +80,16 @@ public class SprintService {
                 if (req.getProject().getId() != project.getId()) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Requirement " + reqId + " does not belong to this project");
                 }
+                boolean newlyAttached = req.getSprint() == null || req.getSprint().getSprintId() != saved.getSprintId();
                 req.setSprint(saved);
                 if (saved.getIsActive()) {
                     req.setStatus(Requirement.RequirementStatus.TODO);
                     if (req.getSubtasks() != null) {
                         for (Task task : req.getSubtasks()) {
                             task.setSprint(saved);
-                            task.setStatus(Task.TaskStatus.TODO);
+                            if (newlyAttached) {
+                                task.setStatus(Task.TaskStatus.TODO);
+                            }
                         }
                     }
                 }
@@ -147,13 +150,16 @@ public class SprintService {
                 if (req.getProject().getId() != project.getId()) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Requirement " + reqId + " does not belong to this project");
                 }
+                boolean newlyAttached = req.getSprint() == null || req.getSprint().getSprintId() != saved.getSprintId();
                 req.setSprint(saved);
                 if (saved.getIsActive()) {
                     req.setStatus(Requirement.RequirementStatus.TODO);
                     if (req.getSubtasks() != null) {
                         for (Task task : req.getSubtasks()) {
                             task.setSprint(saved);
-                            task.setStatus(Task.TaskStatus.TODO);
+                            if (newlyAttached) {
+                                task.setStatus(Task.TaskStatus.TODO);
+                            }
                         }
                     }
                 }

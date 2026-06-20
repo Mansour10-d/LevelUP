@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS boards CASCADE;
+DROP TABLE IF EXISTS project_memberships CASCADE;

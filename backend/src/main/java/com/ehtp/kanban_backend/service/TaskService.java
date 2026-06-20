@@ -8,6 +8,7 @@ import com.ehtp.kanban_backend.model.Sprint;
 import com.ehtp.kanban_backend.model.Task;
 import com.ehtp.kanban_backend.model.TaskStatusHistory;
 import com.ehtp.kanban_backend.model.User;
+import com.ehtp.kanban_backend.model.Projet;
 import com.ehtp.kanban_backend.repository.SprintRepository;
 import com.ehtp.kanban_backend.repository.TaskRepository;
 import com.ehtp.kanban_backend.repository.TaskStatusHistoryRepository;
@@ -89,9 +90,7 @@ public class TaskService {
         }
 
         if (dto.getAssigneeId() != null) {
-            User assignee = userRepository.findById(dto.getAssigneeId())
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
-            task.setAssignee(assignee);
+            task.setAssignee(resolveAssignableUser(requirement.getProject(), dto.getAssigneeId()));
         }
 
         task.setStatusChangedAt(LocalDateTime.now());
@@ -138,7 +137,7 @@ public class TaskService {
         Task task = getTaskById(id);
         User changedBy = authorizationService.currentUser();
         // Allow members or owners to change status
-        com.ehtp.kanban_backend.model.ProjectMembership.Role role = authorizationService.getProjectRole(task.getRequirement().getProject().getId());
+        com.ehtp.kanban_backend.model.ProjectRole role = authorizationService.getProjectRole(task.getRequirement().getProject().getId());
         if (role == null) {
             throw new org.springframework.security.access.AccessDeniedException("User is not associated with this project");
         }
@@ -157,8 +156,7 @@ public class TaskService {
         if (dto.getAssigneeId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "assigneeId is required");
         }
-        User assignee = userRepository.findById(dto.getAssigneeId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        User assignee = resolveAssignableUser(task.getRequirement().getProject(), dto.getAssigneeId());
 
         task.setAssignee(assignee);
         Task savedTask = taskRepository.save(task);
@@ -204,9 +202,7 @@ public class TaskService {
         task.setRequirement(requirement);
 
         if (dto.getAssigneeId() != null) {
-            User assignee = userRepository.findById(dto.getAssigneeId())
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
-            task.setAssignee(assignee);
+            task.setAssignee(resolveAssignableUser(requirement.getProject(), dto.getAssigneeId()));
         } else {
             task.setAssignee(null);
         }
@@ -251,5 +247,17 @@ public class TaskService {
         }
         return sprintRepository.findById(sprintId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Sprint not found"));
+    }
+
+    private User resolveAssignableUser(Projet project, Long assigneeId) {
+        User assignee = userRepository.findById(assigneeId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        boolean isOwner = project.getOwner() != null && project.getOwner().getId() == assignee.getId();
+        boolean isMember = project.getMembers() != null
+                && project.getMembers().stream().anyMatch(member -> member.getId() == assignee.getId());
+        if (!isOwner && !isMember) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Assignee is not a member of this project");
+        }
+        return assignee;
     }
 }

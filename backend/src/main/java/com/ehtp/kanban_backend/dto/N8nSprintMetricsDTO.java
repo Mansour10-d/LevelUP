@@ -5,17 +5,27 @@ import java.util.List;
 
 @Data
 public class N8nSprintMetricsDTO {
-    private Long projectId;
-    private Long sprintId;
-    private String activeSprintStatus;
-    private List<Double> historicalVelocity;
-    private List<ResourceWorkload> resourceWorkloads;
+    private String projectId;
+    private String projectName;
+    private String ownerEmail;
+    private SprintMeta sprintMeta;
+    private List<BacklogSnapshotItem> activeBacklogSnapshot;
 
     @Data
-    public static class ResourceWorkload {
-        private Long userId;
-        private String email;
-        private Integer assignedPoints;
-        private Integer capacityPoints;
+    public static class SprintMeta {
+        private String sprintId;
+        private String objective;
+        private Integer plannedPoints;
+        private Long daysRemaining;
+    }
+
+    @Data
+    public static class BacklogSnapshotItem {
+        private String issueId;
+        private String title;
+        private String status;
+        private Integer points;
+        private Integer totalSubtasks;
+        private Long completedSubtasks;
     }
 }

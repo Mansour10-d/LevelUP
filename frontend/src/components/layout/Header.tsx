@@ -4,6 +4,7 @@ import { LogOut, ChevronDown, FolderOpen } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useSprint } from '../../context/SprintContext';
+import ProfilePanel from '../profile/ProfilePanel';
 
 const Header: React.FC = () => {
   const { sprint, currentProject, setCurrentProject } = useSprint();
@@ -151,11 +152,12 @@ const Header: React.FC = () => {
           </button>
 
           {isProfileOpen && (
-            <div className="absolute right-0 mt-2 w-52 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl overflow-hidden z-50">
+            <div className="absolute right-0 mt-2 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl overflow-hidden z-50">
               <div className="px-4 py-3 border-b border-slate-800 bg-slate-950/60">
                 <p className="text-xs font-bold text-slate-200 truncate">{user?.fullName}</p>
                 <p className="text-[10px] text-slate-500 truncate mt-0.5">{user?.email}</p>
               </div>
+              <ProfilePanel />
               <div className="py-1">
                 <button
                   onClick={() => {

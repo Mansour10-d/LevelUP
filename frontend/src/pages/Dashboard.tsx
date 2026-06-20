@@ -29,10 +29,15 @@ import {
   Tooltip,
   BarChart,
   Bar,
+  PieChart,
+  Pie,
   Cell,
   Legend
 } from 'recharts';
 import KanbanBoard from '../components/kanban/KanbanBoard';
+import api from '../api/axios';
+import { useProjectContext } from '../context/ProjectContext';
+import type { TaskStatus } from '../context/SprintContext';
 
 export const Dashboard: React.FC = () => {
   const { user, logout } = useAuth();
@@ -54,6 +59,7 @@ export const Dashboard: React.FC = () => {
     createProject,
     inviteMember
   } = useSprint();
+  const { role: projectRole, isOwner: isProjectOwner } = useProjectContext();
 
   // Navigation tabs state for View 2
   const [activeTab, setActiveTab] = useState<'A' | 'B' | 'C' | 'D'>('A');
@@ -68,7 +74,15 @@ export const Dashboard: React.FC = () => {
   const [newReqTitle, setNewReqTitle] = useState('');
   const [newReqDesc, setNewReqDesc] = useState('');
   const [newReqColor, setNewReqColor] = useState('#6366F1');
+  const [newReqPoints, setNewReqPoints] = useState(3);
+  const [newReqPriority, setNewReqPriority] = useState<'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT'>('MEDIUM');
+  const [newReqAssignee, setNewReqAssignee] = useState<number | ''>('');
+  const [draftSubtasks, setDraftSubtasks] = useState<Array<{ title: string; effortPoints: number; priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT' }>>([]);
+  const [draftSubtaskTitle, setDraftSubtaskTitle] = useState('');
+  const [draftSubtaskPoints, setDraftSubtaskPoints] = useState(1);
   const [isAddingReq, setIsAddingReq] = useState(false);
+  const [workspaceMsg, setWorkspaceMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [projectMetrics, setProjectMetrics] = useState<any>(null);
 
   const [activeReqForSubtask, setActiveReqForSubtask] = useState<number | null>(null);
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
@@ -119,15 +133,42 @@ export const Dashboard: React.FC = () => {
     if (!newReqTitle.trim()) return;
     setIsAddingReq(true);
     try {
-      await addNewRequirement(newReqTitle.trim(), newReqDesc.trim(), newReqColor);
+      await addNewRequirement({
+        title: newReqTitle.trim(),
+        description: newReqDesc.trim(),
+        color: newReqColor,
+        storyPoints: newReqPoints,
+        assigneeId: newReqAssignee ? Number(newReqAssignee) : null,
+        priority: newReqPriority,
+        subtasks: draftSubtasks
+      });
       setNewReqTitle('');
       setNewReqDesc('');
       setNewReqColor('#6366F1');
+      setNewReqPoints(3);
+      setNewReqPriority('MEDIUM');
+      setNewReqAssignee('');
+      setDraftSubtasks([]);
+      setDraftSubtaskTitle('');
+      setDraftSubtaskPoints(1);
+      setIsAddingReq(false);
+      setWorkspaceMsg({ type: 'success', text: 'Requirement saved to backlog.' });
     } catch (err) {
       console.error(err);
+      setWorkspaceMsg({ type: 'error', text: 'Unable to save requirement.' });
     } finally {
       setIsAddingReq(false);
     }
+  };
+
+  const handleAddDraftSubtask = () => {
+    if (!draftSubtaskTitle.trim()) return;
+    setDraftSubtasks(prev => [
+      ...prev,
+      { title: draftSubtaskTitle.trim(), effortPoints: draftSubtaskPoints, priority: newReqPriority }
+    ]);
+    setDraftSubtaskTitle('');
+    setDraftSubtaskPoints(1);
   };
 
   const handleAddSubtask = async (e: React.FormEvent) => {
@@ -200,6 +241,17 @@ export const Dashboard: React.FC = () => {
     }
   };
 
+  const handleGenerateReport = async () => {
+    if (!currentProject) return;
+    setWorkspaceMsg(null);
+    try {
+      const res = await api.post(`/projects/${currentProject.id}/report`);
+      setWorkspaceMsg({ type: 'success', text: res.data?.message || 'Automated report generation queued.' });
+    } catch (err: any) {
+      setWorkspaceMsg({ type: 'error', text: err.response?.data?.message || err.response?.data?.error || 'Report generation failed.' });
+    }
+  };
+
   // Toggle checklist status of task from Tab B backlog tree
   const handleToggleSubtaskCheckbox = async (subtaskId: number, currentStatus: string) => {
     const nextStatus = currentStatus === 'DONE' ? 'TODO' : 'DONE';
@@ -218,8 +270,25 @@ export const Dashboard: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    if (!currentProject) {
+      setProjectMetrics(null);
+      return;
+    }
+    api.get(`/projects/${currentProject.id}/metrics`)
+      .then(res => setProjectMetrics(res.data))
+      .catch(() => setProjectMetrics(null));
+  }, [currentProject, sprint, allProjectRequirements]);
+
   // Burn-down calculations for Tab C
   const burndownData = useMemo(() => {
+    if (projectMetrics?.burndownPoints?.length) {
+      return projectMetrics.burndownPoints.map((point: any) => ({
+        day: point.day,
+        Ideal: point.idealRemainingPoints,
+        Actual: point.remainingPoints
+      }));
+    }
     if (!sprint) return [];
     const days = 10;
     const totalSP = sprint.subtasks.reduce((sum, t) => sum + t.effortPoints, 0);
@@ -241,10 +310,23 @@ export const Dashboard: React.FC = () => {
       });
     }
     return data;
-  }, [sprint]);
+  }, [sprint, projectMetrics]);
 
   // Point Distribution Calculations
   const distributionData = useMemo(() => {
+    if (projectMetrics?.statusAllocation?.length) {
+      const colors: Record<string, string> = {
+        TODO: '#3B82F6',
+        IN_PROGRESS: '#F59E0B',
+        DONE: '#10B981'
+      };
+      return projectMetrics.statusAllocation.map((entry: any) => ({
+        name: entry.status === 'IN_PROGRESS' ? 'In Progress' : entry.status === 'TODO' ? 'To Do' : 'Done',
+        points: entry.points,
+        itemCount: entry.itemCount,
+        color: colors[entry.status] || '#64748b'
+      }));
+    }
     if (!sprint) return [];
     const todo = sprint.subtasks.filter(t => t.status === 'TODO').reduce((s, t) => s + t.effortPoints, 0);
     const ip = sprint.subtasks.filter(t => t.status === 'IN_PROGRESS').reduce((s, t) => s + t.effortPoints, 0);
@@ -255,7 +337,15 @@ export const Dashboard: React.FC = () => {
       { name: 'In Progress', points: ip, color: '#F59E0B' },
       { name: 'Done', points: done, color: '#10B981' }
     ];
-  }, [sprint]);
+  }, [sprint, projectMetrics]);
+
+  const velocityTrendData = useMemo(() => {
+    return (projectMetrics?.velocityPatterns || []).map((entry: any) => ({
+      sprint: entry.objective || `Sprint ${entry.sprintId}`,
+      planned: entry.plannedPoints,
+      completed: entry.completedPoints
+    }));
+  }, [projectMetrics]);
 
   // Expand newly added requirements in state
   useEffect(() => {
@@ -492,7 +582,7 @@ export const Dashboard: React.FC = () => {
   }
 
   // Determine user role relative to current project
-  const isProjOwner = currentProject.owner?.id === user?.id || user?.role === 'OWNER';
+  const isProjOwner = isProjectOwner;
 
   // Render View 2: Project Workspace View
   return (
@@ -509,7 +599,7 @@ export const Dashboard: React.FC = () => {
           <div className="flex items-center gap-3">
             <h1 className="text-lg font-extrabold text-slate-100">{currentProject.name}</h1>
             <span className="text-[10px] font-bold bg-slate-900/60 text-slate-400 px-2 py-0.5 rounded border border-slate-800 uppercase tracking-wider">
-              {isProjOwner ? 'OWNER' : 'MEMBER'}
+              {projectRole}
             </span>
             <button
               onClick={refreshData}
@@ -518,8 +608,25 @@ export const Dashboard: React.FC = () => {
             >
               Sync
             </button>
+            {isProjOwner && (
+              <button
+                onClick={handleGenerateReport}
+                className="text-[10px] font-bold text-emerald-300 hover:text-emerald-200 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded transition-all"
+              >
+                Generate Automated Report
+              </button>
+            )}
           </div>
           <p className="text-xs text-slate-400 max-w-2xl">{currentProject.description}</p>
+          {workspaceMsg && (
+            <div className={`mt-2 inline-flex rounded-lg border px-3 py-1.5 text-[11px] ${
+              workspaceMsg.type === 'success'
+                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
+                : 'bg-red-500/10 border-red-500/20 text-red-300'
+            }`}>
+              {workspaceMsg.text}
+            </div>
+          )}
         </div>
 
         {/* Tab switch buttons */}
@@ -593,12 +700,12 @@ export const Dashboard: React.FC = () => {
 
                   {/* Add Requirement Form inline overlay */}
                   {isAddingReq && (
-                    <form onSubmit={handleAddRequirement} className="bg-[#1E293B] border border-slate-700/60 p-4 rounded-xl space-y-3 animate-fade-in">
+                    <form onSubmit={handleAddRequirement} className="bg-[#1E293B] border border-slate-700/60 p-5 rounded-xl space-y-4 animate-fade-in">
                       <div className="flex justify-between items-center">
                         <span className="text-xs font-bold text-slate-300">Add New Requirement (Epic)</span>
                         <button type="button" onClick={() => setIsAddingReq(false)} className="text-slate-400 text-xs">✕</button>
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                         <div className="space-y-1">
                           <label className="text-[10px] text-slate-400 font-semibold uppercase">Title</label>
                           <input
@@ -607,7 +714,7 @@ export const Dashboard: React.FC = () => {
                             value={newReqTitle}
                             onChange={e => setNewReqTitle(e.target.value)}
                             placeholder="e.g. Stripe Integration"
-                            className="w-full bg-slate-950 border border-slate-700 text-slate-100 text-xs rounded-lg p-2 outline-none"
+                            className="w-full bg-slate-950 border border-slate-700 text-slate-100 text-xs rounded-lg p-2.5 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30"
                           />
                         </div>
                         <div className="space-y-1">
@@ -615,7 +722,7 @@ export const Dashboard: React.FC = () => {
                           <select
                             value={newReqColor}
                             onChange={e => setNewReqColor(e.target.value)}
-                            className="w-full bg-slate-950 border border-slate-700 text-slate-100 text-xs rounded-lg p-2 outline-none cursor-pointer"
+                            className="w-full bg-slate-950 border border-slate-700 text-slate-100 text-xs rounded-lg p-2.5 outline-none focus:border-indigo-500 cursor-pointer"
                           >
                             <option value="#6366F1">Indigo</option>
                             <option value="#10B981">Green</option>
@@ -625,14 +732,100 @@ export const Dashboard: React.FC = () => {
                           </select>
                         </div>
                         <div className="space-y-1 md:col-span-2">
-                          <label className="text-[10px] text-slate-400 font-semibold uppercase">Description</label>
-                          <input
-                            type="text"
+                          <label className="text-[10px] text-slate-400 font-semibold uppercase">Markdown Specification</label>
+                          <textarea
+                            rows={5}
                             value={newReqDesc}
                             onChange={e => setNewReqDesc(e.target.value)}
-                            placeholder="Requirement notes..."
-                            className="w-full bg-slate-950 border border-slate-700 text-slate-100 text-xs rounded-lg p-2 outline-none"
+                            placeholder="As a user, I want..."
+                            className="w-full bg-slate-950 border border-slate-700 text-slate-100 text-xs rounded-lg p-2.5 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/30 resize-none"
                           />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[10px] text-slate-400 font-semibold uppercase">Story Points</label>
+                          <div className="flex items-center bg-slate-950 border border-slate-700 rounded-lg overflow-hidden">
+                            <button type="button" onClick={() => setNewReqPoints(v => Math.max(0, v - 1))} className="w-9 py-2 text-slate-400 hover:bg-slate-800">-</button>
+                            <input
+                              type="number"
+                              min={0}
+                              value={newReqPoints}
+                              onChange={e => setNewReqPoints(Math.max(0, Number(e.target.value) || 0))}
+                              className="w-full bg-transparent text-center text-xs text-slate-100 outline-none"
+                            />
+                            <button type="button" onClick={() => setNewReqPoints(v => v + 1)} className="w-9 py-2 text-slate-400 hover:bg-slate-800">+</button>
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[10px] text-slate-400 font-semibold uppercase">Priority</label>
+                          <div className="grid grid-cols-3 gap-2">
+                            {(['HIGH', 'MEDIUM', 'LOW'] as const).map(priority => (
+                              <button
+                                key={priority}
+                                type="button"
+                                onClick={() => setNewReqPriority(priority)}
+                                className={`rounded-lg border px-2 py-2 text-[10px] font-bold transition-all ${
+                                  newReqPriority === priority
+                                    ? priority === 'HIGH'
+                                      ? 'bg-red-500/15 border-red-500/40 text-red-300'
+                                      : priority === 'MEDIUM'
+                                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                                      : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                    : 'bg-slate-950 border-slate-800 text-slate-500 hover:text-slate-300'
+                                }`}
+                              >
+                                {priority}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="space-y-1 md:col-span-2">
+                          <label className="text-[10px] text-slate-400 font-semibold uppercase">Assigned Member</label>
+                          <select
+                            value={newReqAssignee}
+                            onChange={e => setNewReqAssignee(e.target.value ? Number(e.target.value) : '')}
+                            className="w-full bg-slate-950 border border-slate-700 text-slate-100 text-xs rounded-lg p-2.5 outline-none focus:border-indigo-500 cursor-pointer"
+                          >
+                            <option value="">Unassigned</option>
+                            {members.map(m => (
+                              <option key={m.id} value={m.id}>
+                                {m.fullName}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="space-y-2 md:col-span-2">
+                          <label className="text-[10px] text-slate-400 font-semibold uppercase">Inline Subtask Matrix</label>
+                          <div className="flex gap-2">
+                            <input
+                              value={draftSubtaskTitle}
+                              onChange={e => setDraftSubtaskTitle(e.target.value)}
+                              placeholder="Add subtask before submit..."
+                              className="flex-1 bg-slate-950 border border-slate-700 text-slate-100 text-xs rounded-lg p-2.5 outline-none focus:border-indigo-500"
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              value={draftSubtaskPoints}
+                              onChange={e => setDraftSubtaskPoints(Math.max(0, Number(e.target.value) || 0))}
+                              className="w-16 bg-slate-950 border border-slate-700 text-slate-100 text-xs rounded-lg p-2.5 outline-none text-center"
+                            />
+                            <button type="button" onClick={handleAddDraftSubtask} className="bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg px-3 text-xs font-semibold">
+                              Add
+                            </button>
+                          </div>
+                          <div className="space-y-1 max-h-28 overflow-y-auto">
+                            {draftSubtasks.map((task, index) => (
+                              <div key={`${task.title}-${index}`} className="flex items-center justify-between bg-slate-950/80 border border-slate-800 rounded-lg px-3 py-2 text-[11px] text-slate-300">
+                                <span className="truncate">{task.title}</span>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-slate-500">{task.effortPoints} SP</span>
+                                  <button type="button" onClick={() => setDraftSubtasks(prev => prev.filter((_, i) => i !== index))} className="text-red-400 hover:text-red-300">
+                                    Remove
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       </div>
                       <div className="flex justify-end gap-2">
@@ -980,30 +1173,51 @@ export const Dashboard: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Point Distribution Bar Chart */}
+                    {/* Point Allocation Donut */}
                     <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-sm">
                       <div className="flex items-center justify-between">
                         <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
                           <BarChart4 size={18} className="text-emerald-400" />
-                          Column Point Distribution
+                          Status Allocation
                         </h3>
-                        <span className="text-[10px] text-slate-500 font-medium">Story Points by status</span>
+                        <span className="text-[10px] text-slate-500 font-medium">Points and items</span>
                       </div>
                       <div className="h-64">
                         <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={distributionData}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                            <XAxis dataKey="name" stroke="#475569" fontSize={10} />
-                            <YAxis stroke="#475569" fontSize={10} />
+                          <PieChart>
                             <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#1e293b' }} />
-                            <Bar dataKey="points" name="Story Points" radius={[4, 4, 0, 0]}>
-                              {distributionData.map((entry, index) => (
+                            <Pie data={distributionData} dataKey="points" nameKey="name" innerRadius={55} outerRadius={86} paddingAngle={3}>
+                              {distributionData.map((entry: { color: string }, index: number) => (
                                 <Cell key={`cell-${index}`} fill={entry.color} />
                               ))}
-                            </Bar>
-                          </BarChart>
+                            </Pie>
+                            <Legend wrapperStyle={{ fontSize: '11px' }} />
+                          </PieChart>
                         </ResponsiveContainer>
                       </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-sm">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                        <BarChart4 size={18} className="text-blue-400" />
+                        Historical Team Velocity
+                      </h3>
+                      <span className="text-[10px] text-slate-500 font-medium">Commitment vs completion</span>
+                    </div>
+                    <div className="h-64">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={velocityTrendData}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                          <XAxis dataKey="sprint" stroke="#475569" fontSize={10} />
+                          <YAxis stroke="#475569" fontSize={10} />
+                          <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#1e293b' }} />
+                          <Legend wrapperStyle={{ fontSize: '11px' }} />
+                          <Bar dataKey="planned" name="Committed" fill="#60A5FA" radius={[4, 4, 0, 0]} />
+                          <Bar dataKey="completed" name="Completed" fill="#10B981" radius={[4, 4, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
                     </div>
                   </div>
 
@@ -1218,6 +1432,7 @@ export const Dashboard: React.FC = () => {
                                     IN_PROGRESS: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
                                     DONE: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
                                   };
+                                  const taskStatus = t.status as TaskStatus;
                                   
                                   return (
                                     <div key={t.id} className="flex justify-between items-center bg-slate-950/60 hover:bg-slate-950 p-2 rounded-lg border border-slate-850/50">
@@ -1226,8 +1441,8 @@ export const Dashboard: React.FC = () => {
                                         <div className="text-[9px] text-slate-500 truncate">{reqTitle}</div>
                                       </div>
                                       <div className="flex items-center gap-2 shrink-0">
-                                        <span className={`text-[8px] font-bold border px-1.5 py-0.5 rounded uppercase tracking-wider ${statusBadge[t.status]}`}>
-                                          {t.status.replace('_', ' ')}
+                                        <span className={`text-[8px] font-bold border px-1.5 py-0.5 rounded uppercase tracking-wider ${statusBadge[taskStatus]}`}>
+                                          {taskStatus.replace('_', ' ')}
                                         </span>
                                         <span className="text-[9px] font-bold bg-slate-900 px-1 py-0.5 rounded border border-slate-800 text-slate-400">
                                           {t.effortPoints} SP

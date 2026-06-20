@@ -24,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -143,16 +144,25 @@ public class MetricsService {
         long todoCount = allTasks.stream().filter(t -> t.getStatus() == Task.TaskStatus.TODO).count();
         long inProgressCount = allTasks.stream().filter(t -> t.getStatus() == Task.TaskStatus.IN_PROGRESS).count();
         long doneCount = allTasks.stream().filter(t -> t.getStatus() == Task.TaskStatus.DONE).count();
+        int todoPoints = allTasks.stream().filter(t -> t.getStatus() == Task.TaskStatus.TODO).mapToInt(t -> t.getEffortPoints() == null ? 0 : t.getEffortPoints()).sum();
+        int inProgressPoints = allTasks.stream().filter(t -> t.getStatus() == Task.TaskStatus.IN_PROGRESS).mapToInt(t -> t.getEffortPoints() == null ? 0 : t.getEffortPoints()).sum();
+        int donePoints = allTasks.stream().filter(t -> t.getStatus() == Task.TaskStatus.DONE).mapToInt(t -> t.getEffortPoints() == null ? 0 : t.getEffortPoints()).sum();
 
         Map<String, Long> completionRatios = new LinkedHashMap<>();
         completionRatios.put("TODO", todoCount);
         completionRatios.put("IN_PROGRESS", inProgressCount);
         completionRatios.put("DONE", doneCount);
 
+        List<Map<String, Object>> statusAllocation = new ArrayList<>();
+        statusAllocation.add(statusAllocationPoint("TODO", todoCount, todoPoints));
+        statusAllocation.add(statusAllocationPoint("IN_PROGRESS", inProgressCount, inProgressPoints));
+        statusAllocation.add(statusAllocationPoint("DONE", doneCount, donePoints));
+
         List<VelocityTrendDTO> velocityPatterns = getVelocityTrend(projectId, 5);
 
         Sprint activeSprint = sprintRepository.findByProjectIdAndIsActive(projectId, true).orElse(null);
         List<Map<String, Object>> burndown = new ArrayList<>();
+        Integer activeSprintHealthScore = null;
         if (activeSprint != null) {
             List<Task> activeTasks = taskRepository.findBySprintSprintId(activeSprint.getSprintId());
             int totalPoints = activeTasks.stream()
@@ -162,9 +172,12 @@ public class MetricsService {
             LocalDate start = activeSprint.getStartDate();
             LocalDate end = activeSprint.getEndDate();
 
+            long totalDays = Math.max(1, ChronoUnit.DAYS.between(start, end));
             LocalDate current = start;
             while (!current.isAfter(end)) {
                 LocalDate dateCopy = current;
+                long elapsedDays = Math.max(0, ChronoUnit.DAYS.between(start, dateCopy));
+                double idealRemaining = Math.max(0, totalPoints - ((double) totalPoints / totalDays) * elapsedDays);
                 int completedOnOrBefore = activeTasks.stream()
                         .filter(t -> t.getStatus() == Task.TaskStatus.DONE)
                         .filter(t -> {
@@ -176,19 +189,32 @@ public class MetricsService {
 
                 Map<String, Object> point = new LinkedHashMap<>();
                 point.put("day", dateCopy.toString());
+                point.put("idealRemainingPoints", Math.round(idealRemaining * 10.0) / 10.0);
                 point.put("remainingPoints", Math.max(0, totalPoints - completedOnOrBefore));
+                point.put("completedPoints", completedOnOrBefore);
                 burndown.add(point);
 
                 current = current.plusDays(1);
             }
+            activeSprintHealthScore = getHealth(activeSprint.getSprintId()).score();
         }
 
         Map<String, Object> metrics = new LinkedHashMap<>();
         metrics.put("projectId", projectId);
         metrics.put("completionRatios", completionRatios);
+        metrics.put("statusAllocation", statusAllocation);
         metrics.put("velocityPatterns", velocityPatterns);
         metrics.put("burndownPoints", burndown);
+        metrics.put("activeSprintHealthScore", activeSprintHealthScore);
         return metrics;
+    }
+
+    private Map<String, Object> statusAllocationPoint(String status, long itemCount, int points) {
+        Map<String, Object> point = new LinkedHashMap<>();
+        point.put("status", status);
+        point.put("itemCount", itemCount);
+        point.put("points", points);
+        return point;
     }
 
     private Sprint getSprint(Long sprintId) {

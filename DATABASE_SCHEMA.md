@@ -1,105 +1,93 @@
 # Database Schema and Relationships
 
-This document outlines all the database tables in the LevelUP project, their relationships, and the Java model files where they are defined.
+This document maps the current LevelUP PostgreSQL schema to the Spring Boot model layer.
 
-## 1. `users`
-- **File**: `backend/src/main/java/com/ehtp/kanban_backend/model/User.java`
-- **Description**: Stores user account information, including roles and capacity points.
-- **Relationships**:
-  - **One-to-Many** with `project_memberships` (A user can be a member of multiple projects).
-  - **One-to-Many** with `subtasks` (A user can be assigned to multiple tasks as an `assignee`).
+## Current Tables
 
-## 2. `projet`
-- **File**: `backend/src/main/java/com/ehtp/kanban_backend/model/Projet.java`
-- **Description**: Represents a project workspace.
-- **Relationships**:
-  - **One-to-Many** with `sprint` (A project contains multiple sprints).
-  - **One-to-Many** with `project_memberships` (A project has multiple members).
+## `users`
+- **Model**: `backend/src/main/java/com/ehtp/kanban_backend/model/User.java`
+- **Purpose**: Stores account identity, global auth role, capacity, company, and login credentials.
+- **Relationships**: owns `projects`, belongs to projects through `project_members`, selects skills through `user_skills`, can be assigned to `subtasks`.
 
-## 3. `project_memberships`
-- **File**: `backend/src/main/java/com/ehtp/kanban_backend/model/ProjectMembership.java`
-- **Description**: A join table mapping users to projects with specific roles (OWNER, MEMBER, VIEWER).
-- **Relationships**:
-  - **Many-to-One** with `users` (Belongs to a user).
-  - **Many-to-One** with `projet` (Belongs to a project).
+## `skills`
+- **Model**: `backend/src/main/java/com/ehtp/kanban_backend/model/Skill.java`
+- **Purpose**: Definitive global skill catalog.
+- **Constraints**: `name` is unique and indexed.
 
-## 4. `sprint`
-- **File**: `backend/src/main/java/com/ehtp/kanban_backend/model/Sprint.java`
-- **Description**: Represents a sprint within a project with planned points and objectives.
-- **Relationships**:
-  - **Many-to-One** with `projet` (Belongs to a project).
-  - **One-to-Many** with `requirements` (Contains multiple requirements).
-  - **One-to-Many** with `subtasks` (Contains multiple tasks).
-  - **One-to-Many** with `ai_insight` (Contains multiple AI insights).
+## `user_skills`
+- **Model mapping**: `User.skills` / `Skill.users`
+- **Purpose**: Normalized many-to-many user skill selections.
+- **Key**: composite primary key `(user_id, skill_id)`.
 
-## 5. `requirements`
-- **File**: `backend/src/main/java/com/ehtp/kanban_backend/model/Requirement.java`
-- **Description**: Represents a high-level requirement or user story within a sprint.
-- **Relationships**:
-  - **Many-to-One** with `sprint` (Belongs to a sprint).
-  - **One-to-Many** with `subtasks` (Contains multiple tasks/subtasks).
+## `projects`
+- **Model**: `backend/src/main/java/com/ehtp/kanban_backend/model/Projet.java`
+- **Purpose**: Project workspace metadata and owner link.
+- **Relationships**: owner is `users.id`; members through `project_members`; contains `requirements` and `sprints`.
 
-## 6. `subtasks` (Tasks)
-- **File**: `backend/src/main/java/com/ehtp/kanban_backend/model/Task.java`
-- **Description**: Represents a task or subtask that needs to be completed.
-- **Relationships**:
-  - **Many-to-One** with `requirements` (Belongs to a requirement).
-  - **Many-to-One** with `sprint` (Belongs to a sprint).
-  - **Many-to-One** with `users` (Assigned to a user).
-  - **One-to-Many** with `decision_note` (Has multiple decision notes).
-  - **One-to-Many** with `task_status_history` (Has multiple status history records).
+## `project_members`
+- **Model mapping**: `Projet.members`
+- **Purpose**: Active project membership join table.
+- **Role rule**: project-local role is derived dynamically. Owner comes from `projects.owner_id`; invited collaborators are `MEMBER`.
 
-## 7. `task_status_history`
-- **File**: `backend/src/main/java/com/ehtp/kanban_backend/model/TaskStatusHistory.java`
-- **Description**: Tracks the history of status changes for a task.
-- **Relationships**:
-  - **Many-to-One** with `subtasks` (Belongs to a task).
-  - **Many-to-One** with `users` (Tracks which user made the change).
+## `requirements`
+- **Model**: `backend/src/main/java/com/ehtp/kanban_backend/model/Requirement.java`
+- **Purpose**: Backlog/user story parent records with `story_points`, `priority`, status, and optional sprint assignment.
+- **Relationships**: belongs to `projects`, optionally belongs to `sprints`, contains `subtasks`.
 
-## 8. `decision_note`
-- **File**: `backend/src/main/java/com/ehtp/kanban_backend/model/DecisionNote.java`
-- **Description**: Records decisions made regarding a specific task (what and why).
-- **Relationships**:
-  - **Many-to-One** with `subtasks` (Belongs to a task).
-  - **Many-to-One** with `users` (Created by a user).
+## `subtasks`
+- **Model**: `backend/src/main/java/com/ehtp/kanban_backend/model/Task.java`
+- **Purpose**: Child work items rendered in the kanban columns `TODO`, `IN_PROGRESS`, `DONE`.
+- **Relationships**: belongs to `requirements`, optionally belongs to `sprints`, optionally assigned to `users`.
 
-## 9. `ai_insight`
-- **File**: `backend/src/main/java/com/ehtp/kanban_backend/model/AiInsight.java`
-- **Description**: Stores AI-generated insights, risk alerts, and recommendations for a sprint.
-- **Relationships**:
-  - **Many-to-One** with `sprint` (Belongs to a sprint).
+## `sprints`
+- **Model**: `backend/src/main/java/com/ehtp/kanban_backend/model/Sprint.java`
+- **Purpose**: Sprint lifecycle, objective, dates, planned points, and active/concluded flags.
+- **Relationships**: belongs to `projects`, owns sprint-scoped `requirements`, `subtasks`, and `ai_insights`.
 
-## 10. `sprint_metric_snapshot`
-- **File**: `backend/src/main/java/com/ehtp/kanban_backend/model/SprintMetricSnapshot.java`
-- **Description**: Captures a snapshot of metrics (velocity, health score) for a sprint at a given time.
-- **Relationships**: 
-  - *No direct foreign key relationships in JPA* (Uses `sprintId` as a basic numeric reference).
+## `task_status_history`
+- **Model**: `backend/src/main/java/com/ehtp/kanban_backend/model/TaskStatusHistory.java`
+- **Purpose**: Status transition audit for subtasks.
 
-## 11. `boards`
-- **File**: `backend/src/main/java/com/ehtp/kanban_backend/model/Board.java`
-- **Description**: Represents a Kanban board structure.
-- **Relationships**:
-  - *No explicit relationships currently defined.*
+## `decision_note`
+- **Model**: `backend/src/main/java/com/ehtp/kanban_backend/model/DecisionNote.java`
+- **Purpose**: Decision log attached to subtasks.
 
----
-### Entity-Relationship Diagram (Mermaid)
+## `ai_insights`
+- **Model**: `backend/src/main/java/com/ehtp/kanban_backend/model/AiInsight.java`
+- **Purpose**: Stores n8n/AI risk results, bottleneck alerts, and standup summaries.
+
+## `sprint_metric_snapshot`
+- **Model**: `backend/src/main/java/com/ehtp/kanban_backend/model/SprintMetricSnapshot.java`
+- **Purpose**: Stores velocity and health snapshots for historical analysis.
+
+## Removed Legacy Tables
+
+The following prototype tables were removed from JPA mappings and dropped from the active PostgreSQL database:
+
+- `boards`
+- `project_memberships`
+
+Cleanup script: `backend/src/main/resources/db/cleanup_legacy_tables.sql`
+
+## Entity Relationship Diagram
 
 ```mermaid
 erDiagram
-    users ||--o{ project_memberships : "has"
+    users ||--o{ projects : "owns"
+    users }o--o{ projects : "member via project_members"
+    users }o--o{ skills : "selects via user_skills"
     users ||--o{ subtasks : "assigned to"
     users ||--o{ task_status_history : "changed by"
     users ||--o{ decision_note : "created by"
-    
-    projet ||--o{ project_memberships : "contains"
-    projet ||--o{ sprint : "contains"
-    
-    sprint ||--o{ requirements : "contains"
-    sprint ||--o{ subtasks : "contains"
-    sprint ||--o{ ai_insight : "contains"
-    
+
+    projects ||--o{ requirements : "contains"
+    projects ||--o{ sprints : "contains"
+
+    sprints ||--o{ requirements : "scopes"
+    sprints ||--o{ subtasks : "tracks"
+    sprints ||--o{ ai_insights : "receives"
+
     requirements ||--o{ subtasks : "contains"
-    
     subtasks ||--o{ decision_note : "has"
     subtasks ||--o{ task_status_history : "has"
 ```

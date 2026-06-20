@@ -70,6 +70,7 @@ public class AiInsightService {
         insight.setRiskLevel(dto.getRiskLevel());
         insight.setAutomatedStandupSummary(dto.getAutomatedStandupSummary());
         insight.setExplanation(dto.getAutomatedStandupSummary());
+        insight.setInsightType(AiInsight.InsightType.RISK_ALERT);
         insight.setConfidenceScore(100);
         insight.setAcknowledged(false);
 

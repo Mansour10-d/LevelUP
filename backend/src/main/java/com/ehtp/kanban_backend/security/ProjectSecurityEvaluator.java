@@ -1,6 +1,6 @@
 package com.ehtp.kanban_backend.security;
 
-import com.ehtp.kanban_backend.model.ProjectMembership;
+import com.ehtp.kanban_backend.model.ProjectRole;
 import com.ehtp.kanban_backend.model.Projet;
 import com.ehtp.kanban_backend.model.User;
 import com.ehtp.kanban_backend.repository.ProjetRepository;
@@ -34,30 +34,30 @@ public class ProjectSecurityEvaluator {
         }
         Projet project = projectOpt.get();
         
-        ProjectMembership.Role userRole = null;
+        ProjectRole userRole = null;
         if (project.getOwner() != null && project.getOwner().getEmail().equalsIgnoreCase(email)) {
-            userRole = ProjectMembership.Role.OWNER;
+            userRole = ProjectRole.OWNER;
         } else if (project.getMembers() != null && project.getMembers().stream().anyMatch(m -> m.getEmail().equalsIgnoreCase(email))) {
-            userRole = ProjectMembership.Role.MEMBER;
+            userRole = ProjectRole.MEMBER;
         }
 
         if (userRole == null) {
             return false;
         }
 
-        ProjectMembership.Role requiredRole;
+        ProjectRole requiredRole;
         try {
-            requiredRole = ProjectMembership.Role.valueOf(roleStr.toUpperCase());
+            requiredRole = ProjectRole.valueOf(roleStr.toUpperCase());
         } catch (IllegalArgumentException e) {
             return false;
         }
 
-        if (requiredRole == ProjectMembership.Role.OWNER) {
-            return userRole == ProjectMembership.Role.OWNER;
-        } else if (requiredRole == ProjectMembership.Role.MEMBER) {
-            return userRole == ProjectMembership.Role.OWNER || userRole == ProjectMembership.Role.MEMBER;
-        } else if (requiredRole == ProjectMembership.Role.VIEWER) {
-            return userRole == ProjectMembership.Role.OWNER || userRole == ProjectMembership.Role.MEMBER || userRole == ProjectMembership.Role.VIEWER;
+        if (requiredRole == ProjectRole.OWNER) {
+            return userRole == ProjectRole.OWNER;
+        } else if (requiredRole == ProjectRole.MEMBER) {
+            return userRole == ProjectRole.OWNER || userRole == ProjectRole.MEMBER;
+        } else if (requiredRole == ProjectRole.VIEWER) {
+            return userRole == ProjectRole.OWNER || userRole == ProjectRole.MEMBER || userRole == ProjectRole.VIEWER;
         }
         return false;
     }

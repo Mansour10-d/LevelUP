@@ -22,4 +22,6 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
     List<Task> findBySprintSprintIdAndStatus(Long sprintId, Task.TaskStatus status);
 
     List<Task> findBySprintSprintIdAndStatusIn(Long sprintId, Collection<Task.TaskStatus> statuses);
+
+    List<Task> findByRequirementId(Long requirementId);
 }

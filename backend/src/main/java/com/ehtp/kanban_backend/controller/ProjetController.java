@@ -1,7 +1,9 @@
 package com.ehtp.kanban_backend.controller;
 
 import com.ehtp.kanban_backend.dto.DigestResponseDTO;
+import com.ehtp.kanban_backend.dto.N8nDispatchResponseDTO;
 import com.ehtp.kanban_backend.dto.ProjectDetailDTO;
+import com.ehtp.kanban_backend.dto.ProjectReportResponseDTO;
 import com.ehtp.kanban_backend.dto.ProjectRequestDTO;
 import com.ehtp.kanban_backend.dto.RequirementRequestDTO;
 import com.ehtp.kanban_backend.dto.SprintRequestDTO;
@@ -15,6 +17,7 @@ import com.ehtp.kanban_backend.service.RequirementService;
 import com.ehtp.kanban_backend.service.SprintService;
 import com.ehtp.kanban_backend.service.AiInsightService;
 import com.ehtp.kanban_backend.service.MetricsService;
+import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.http.HttpStatus;
@@ -126,7 +129,19 @@ public class ProjetController {
 
     @PostMapping("/{id}/ai-insights")
     @PreAuthorize("@projectSecurity.hasRole(#id, 'OWNER')")
-    public AiInsight ingestProjectAiInsight(@PathVariable Long id, @RequestBody AiRiskIngestionDTO dto) {
+    public AiInsight ingestProjectAiInsight(@PathVariable Long id, @Valid @RequestBody AiRiskIngestionDTO dto) {
         return aiInsightService.ingestProjectRiskInsight(id, dto);
+    }
+
+    @PostMapping("/{id}/ai-insights/dispatch")
+    @PreAuthorize("@projectSecurity.hasRole(#id, 'OWNER')")
+    public N8nDispatchResponseDTO dispatchAiSprintAnalysis(@PathVariable Long id) {
+        return projetService.dispatchAiSprintAnalysis(id);
+    }
+
+    @PostMapping("/{id}/report")
+    @PreAuthorize("@projectSecurity.hasRole(#id, 'OWNER')")
+    public ProjectReportResponseDTO generateReport(@PathVariable Long id) {
+        return projetService.generateProjectReport(id);
     }
 }
